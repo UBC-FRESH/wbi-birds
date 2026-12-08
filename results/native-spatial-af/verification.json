@@ -1,0 +1,21 @@
+{
+ "tsa": "tsa41",
+ "runs": {
+  "native": {
+   "iterations": 2000,
+   "seed": 42,
+   "bird_p20_native": 3954945.95,
+   "bird_p20_raster": 3954946.188,
+   "max_abs_pct": 9e-06,
+   "mature_conifer_pct": -6e-06
+  },
+  "raster": {
+   "iterations": 2000,
+   "seed": 42,
+   "bird_p20_native": 3955308.931,
+   "bird_p20_raster": 3955308.875,
+   "max_abs_pct": 4e-06,
+   "mature_conifer_pct": 1e-06
+  }
+ }
+}

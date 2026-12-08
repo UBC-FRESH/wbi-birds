@@ -359,3 +359,23 @@ Issue #35.
 - Missing protocol column: `read_sed_events` raises `ValueError` when the protocol filter is active. Previously a missing column dropped every checklist without an error, so an unaliased extract would have produced zero events silently.
 - Tests: `tests/test_ingest.py` reads the SED fixture under both headers and requires identical events; a missing protocol column raises.
 - Source: review thread on #40 (`ingest.py`, P1).
+
+## 2026-12-08 — Native spatial AF from block state
+
+- New `wbi_birds.spatial_af`: `BlockSpatialAF` evaluates the spatial-local landbird AF from the
+  block age vector instead of a per-period raster landscape. The only static object is the 250 m
+  geometry discretisation; `early_b` and `edge_b` are sparse matvecs through a window operator
+  `V[b, c]` built from the polygon rasterisation. `reset(ages)` caches values; `apply({block: age})`
+  updates only the changed cells, a one-cell boundary halo and the affected rows of `V`.
+- `SpatialAFModel` implements the ws4 SA hook (`reset`, `current`, `apply` with harvest years,
+  `totals`). `scripts/native_spatial_sa.py` drives a TSA41 run with it; `scripts/compare_native_raster_sa.py`
+  evaluates both saved schedules with both implementations.
+- Verification: 55 TSA41/other level-sweep schedules x 13 indicators match the deposited raster
+  results to 0.0002% max (median 0.0%); per-block early/edge MAE 3.4e-10/0.0; incremental updates
+  equal a full recomputation to 3.6e-9. Two 2,000-iteration TSA41 SA runs (seed 42) evaluated
+  cross-model: native schedule max |error| 9e-6%, raster schedule 4e-6%.
+  `results/native-spatial-af/verification.json`.
+- Tests: `tests/test_spatial_af.py` (window operator vs `uniform_filter`, boundary rule, class
+  thresholds; gated TSA41 totals, incremental and adapter checks; env:
+  `WBI_TSA41_DATASET`, `WBI_TSA41_GEOMETRY`, `WBI_SPATIAL_FITS`, `WBI_TSA41_SCHEDULE`).
+- Not yet the default campaign path; the raster evaluator remains for the existing runs.
