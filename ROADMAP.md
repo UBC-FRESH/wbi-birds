@@ -79,7 +79,8 @@ Goal: species-generic anticipation curves; legacy RBNU parity anchor.
 - [x] Biodiversity indicators — `wbi_birds.indicators`: guild rows (`mature_conifer`, `mixedwood`, `early_seral`, `cavity`) and a weighted composite community index (equal / guild-balanced / custom) built as LP-linear `ResponseTable`s (weighted sums; SD by independent-error sum); non-separable richness/Shannon/effective-species as post-solve diagnostics only (#42)
 - [x] Bird-path review fixes (#47): non-finite response values rejected; explicit harvest codes required for response tables; sidecar checksum verified; engine version recorded in response-table sources and ensemble fit reports
 - [x] SED ingest + zero-fill — `ingest_ebd_zero_filled` (`ZeroFillSpec`/`ZeroFillSummary`): joins EBD detections to filtered SED events, emits the complete checklist x species grid with effort fields; `X` is a censored detection; FreshForge `ingest_ebd` accepts a `sed` parameter (#39)
-- [x] Fixture data policy (#45, 2026-10-13): fixture identifiers replaced with placeholders; tracked-file scanner `tests/test_data_policy.py`; provenance reviewed and history left unchanged (see CHANGE_LOG 2026-10-13)
+- [x] Fixture data policy (#45, 2026-10-13)
+- [x] Native spatial AF — `wbi_birds.spatial_af`: block-state early-seral/edge metrics via a static 250 m geometry discretisation and a sparse window operator; `BlockSpatialAF` matches the raster `SpatialBird20` to 0.0002% across 55 schedules; `SpatialAFModel` implements the ws4 SA hook (`reset`/`current`/`apply`/`totals`); gated TSA41 integration tests (2026-12-08): fixture identifiers replaced with placeholders; tracked-file scanner `tests/test_data_policy.py`; provenance reviewed and history left unchanged (see CHANGE_LOG 2026-10-13)
 
 ## E-P5 — Verification & parity
 
