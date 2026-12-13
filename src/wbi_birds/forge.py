@@ -153,13 +153,33 @@ NODE_TYPES: tuple[NodeTypeMetadata, ...] = (
         ),
         outputs=("convergence",),
         parameters=(
-            "dataset", "geometry", "fits", "mode", "tsa", "bird", "epsilon",
-            "aspirational", "band", "flow_weight", "level_shape",
-            "stage1_level_shape", "stage2_level_shape", "level_weight",
-            "stage1_max_iterations", "stage2_max_iterations",
-            "no_evenflow", "chunk_iterations", "window", "tolerance",
-            "harvest_tolerance", "max_iterations", "seed", "initial", "out",
-            "python", "driver",
+            "dataset",
+            "geometry",
+            "fits",
+            "mode",
+            "tsa",
+            "bird",
+            "epsilon",
+            "aspirational",
+            "band",
+            "flow_weight",
+            "level_shape",
+            "stage1_level_shape",
+            "stage2_level_shape",
+            "level_weight",
+            "stage1_max_iterations",
+            "stage2_max_iterations",
+            "no_evenflow",
+            "chunk_iterations",
+            "window",
+            "tolerance",
+            "harvest_tolerance",
+            "max_iterations",
+            "seed",
+            "initial",
+            "out",
+            "python",
+            "driver",
         ),
         artifacts=("trace", "schedule", "result", "log"),
     ),
@@ -256,7 +276,9 @@ class WbiProvider:
             ),
         )
 
-    def _run_ws4_convergence(self, node: WorkflowNode, params: dict[str, Any], context: Any) -> ProviderRunResult:
+    def _run_ws4_convergence(
+        self, node: WorkflowNode, params: dict[str, Any], context: Any
+    ) -> ProviderRunResult:
         import json
         import os
         import subprocess
@@ -266,19 +288,48 @@ class WbiProvider:
             if required not in params:
                 raise ValueError(f"Node parameters must provide '{required}'")
         python = str(params.get("python", "/srv/shared-data/gep/wbi-birds/tmp/ws4-env/bin/python"))
-        driver = str(params.get("driver", "/srv/shared-data/gep/wbi-birds/reference/wbi-main/scripts/ws4_evenflow_converge.py"))
+        driver = str(
+            params.get(
+                "driver",
+                "/srv/shared-data/gep/wbi-birds/reference/wbi-main/scripts/ws4_evenflow_converge.py",
+            )
+        )
         out = Path(context.resolve_path(str(params["out"])))
         out.mkdir(parents=True, exist_ok=True)
-        cmd = [python, driver, "--dataset", str(params["dataset"]), "--mode", str(params["mode"]),
-               "--tsa", str(params["tsa"]), "--out", str(out)]
+        cmd = [
+            python,
+            driver,
+            "--dataset",
+            str(params["dataset"]),
+            "--mode",
+            str(params["mode"]),
+            "--tsa",
+            str(params["tsa"]),
+            "--out",
+            str(out),
+        ]
         for key in ("geometry", "fits", "initial"):
             if params.get(key):
                 cmd += [f"--{key.replace('_', '-')}", str(params[key])]
-        for key in ("bird", "epsilon", "aspirational", "band", "flow_weight",
-                    "level_shape", "stage1_level_shape", "stage2_level_shape",
-                    "level_weight", "stage1_max_iterations", "stage2_max_iterations",
-                    "chunk_iterations", "window",
-                    "tolerance", "harvest_tolerance", "max_iterations", "seed"):
+        for key in (
+            "bird",
+            "epsilon",
+            "aspirational",
+            "band",
+            "flow_weight",
+            "level_shape",
+            "stage1_level_shape",
+            "stage2_level_shape",
+            "level_weight",
+            "stage1_max_iterations",
+            "stage2_max_iterations",
+            "chunk_iterations",
+            "window",
+            "tolerance",
+            "harvest_tolerance",
+            "max_iterations",
+            "seed",
+        ):
             if key in params and params[key] is not None and params[key] != "":
                 cmd += [f"--{key.replace('_', '-')}", str(params[key])]
         if params.get("no_evenflow"):
@@ -295,10 +346,14 @@ class WbiProvider:
         status = RunStatus.SUCCESS if proc.returncode == 0 and converged else RunStatus.FAILED
         diagnostics = ()
         if not converged:
-            diagnostics = (Diagnostic(severity=DiagnosticSeverity.ERROR,
-                                      code="ws4.convergence.not_converged",
-                                      message="The scenario did not meet the objective/harvest plateau criterion.",
-                                      location=node.id),)
+            diagnostics = (
+                Diagnostic(
+                    severity=DiagnosticSeverity.ERROR,
+                    code="ws4.convergence.not_converged",
+                    message="The scenario did not meet the objective/harvest plateau criterion.",
+                    location=node.id,
+                ),
+            )
         artifacts = {}
         trace_path = out / "trace-bird.jsonl"
         if not trace_path.exists():
@@ -310,15 +365,21 @@ class WbiProvider:
             schedule_path = out / "schedule-evenflow.csv"
         if not schedule_path.exists():
             schedule_path = out / "schedule-level.csv"
-        for key, path in (("result", result_path), ("log", log),
-                          ("trace", trace_path), ("schedule", schedule_path)):
+        for key, path in (
+            ("result", result_path),
+            ("log", log),
+            ("trace", trace_path),
+            ("schedule", schedule_path),
+        ):
             if path.exists():
                 artifacts[key] = self._relative_to_workdir(path, context)
-        return ProviderRunResult(status=status,
-                                 outputs={"convergence": result},
-                                 artifacts=artifacts,
-                                 diagnostics=diagnostics,
-                                 data={"command": cmd, "returncode": proc.returncode})
+        return ProviderRunResult(
+            status=status,
+            outputs={"convergence": result},
+            artifacts=artifacts,
+            diagnostics=diagnostics,
+            data={"command": cmd, "returncode": proc.returncode},
+        )
 
     @staticmethod
     def _resolve_instance(params: dict[str, Any], context: Any) -> Path:

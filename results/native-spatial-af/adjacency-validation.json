@@ -1,0 +1,74 @@
+{
+ "tsa": "tsa41",
+ "blocks": 119214,
+ "early": {
+  "max_abs": 2.8774656213315097e-08,
+  "mae": 3.3569308207220197e-10
+ },
+ "edge_block": {
+  "corr": 0.7104286611448544,
+  "mae": 0.09902460066475675,
+  "mean_block": 0.10261550505757924,
+  "mean_raster": 0.15406758092631168,
+  "calibration": {
+   "intercept": 0.08591720318651251,
+   "slope": 0.6641333363954983,
+   "r2": 0.5047088825760682
+  }
+ },
+ "totals_pct": {
+  "rebnut": {
+   "raw": -0.09,
+   "calibrated": 0.56
+  },
+  "borchi2": {
+   "raw": 1.2,
+   "calibrated": -3.02
+  },
+  "gockin": {
+   "raw": 0.61,
+   "calibrated": 0.14
+  },
+  "brncre": {
+   "raw": -1.51,
+   "calibrated": 1.26
+  },
+  "yerwar": {
+   "raw": -0.08,
+   "calibrated": 0.2
+  },
+  "swathr": {
+   "raw": -4.65,
+   "calibrated": -1.76
+  },
+  "whtspa": {
+   "raw": 0.0,
+   "calibrated": -0.2
+  },
+  "tenwar": {
+   "raw": 0.34,
+   "calibrated": 1.05
+  },
+  "yebsap": {
+   "raw": -0.07,
+   "calibrated": -0.0
+  },
+  "mature_conifer": {
+   "raw": 0.4,
+   "calibrated": 0.12
+  },
+  "mixedwood": {
+   "raw": -1.64,
+   "calibrated": -0.47
+  },
+  "early_seral": {
+   "raw": 0.07,
+   "calibrated": 0.04
+  },
+  "cavity": {
+   "raw": -0.07,
+   "calibrated": -0.0
+  }
+ },
+ "verdict": "block adjacency does not reproduce the fitted edge covariate; removing the cell grid requires a covariate refit"
+}

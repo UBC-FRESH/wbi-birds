@@ -27,6 +27,7 @@ def test_stage2_is_the_convergence_gate():
 
 def test_generated_workflow_has_top_level_nodes():
     import yaml
+
     m = load("launch_tsa41_bird_sweep")
     wf = yaml.safe_load(m.workflow("case", "rebnut", "aspatial", 100.0, 10, 20))
     assert "nodes" in wf and "nodes" not in wf["workflow"]
