@@ -171,7 +171,7 @@ class BlockSpatialAF:
         self.shape = self.block_grid.shape
         self.cells = self._cells()
         self.v = window_operator(self.block_grid, self.n)
-        self._vt = self.v.tocsc()
+        self._vt_rows = self.v.T.tocsr()  # cells x blocks, for incremental deltas
         self.ncell = self.block_grid.size
         self.valid = self.block_grid.ravel() >= 0
         self._flat_valid = self.block_grid.ravel()[self.valid]
@@ -231,6 +231,41 @@ class BlockSpatialAF:
         self._state = True
         return dict(self._tot)
 
+    def _blocks_for_cells(self, cells: np.ndarray, delta: np.ndarray):
+        """Blocks whose window sees ``cells``, and the metric delta they receive."""
+        sub = self._vt_rows[cells]
+        if sub.nnz == 0:
+            return np.empty(0, dtype=np.int64), np.empty(0)
+        lengths = np.diff(sub.indptr)
+        affected = np.unique(sub.indices)
+        weights = np.repeat(delta, lengths)
+        per_block = np.bincount(sub.indices, weights=sub.data * weights, minlength=self.n)
+        return affected, per_block[affected]
+
+    def _update_boundary(self, block: int) -> tuple[np.ndarray, np.ndarray]:
+        """Recompute the boundary indicator around one block, locally."""
+        cells = self.cells[block]
+        if cells.size == 0:
+            return np.empty(0, dtype=np.int64), np.empty(0)
+        h, w = self.shape
+        rows, cols = cells // w, cells % w
+        r0, r1 = max(0, int(rows.min()) - 3), min(h, int(rows.max()) + 4)
+        c0, c1 = max(0, int(cols.min()) - 3), min(w, int(cols.max()) + 4)
+        class_grid = self._class_cells.reshape(h, w)
+        boundary_grid = self._boundary_cells.reshape(h, w)
+        sub = class_grid[r0:r1, c0:c1]
+        new = boundary_cells(sub).reshape(sub.shape)
+        region = boundary_grid[r0:r1, c0:c1]
+        diff = new - region
+        local = np.flatnonzero(diff.ravel() != 0.0)
+        if local.size == 0:
+            return np.empty(0, dtype=np.int64), np.empty(0)
+        lr, lc = local // (c1 - c0), local % (c1 - c0)
+        cells_global = (r0 + lr) * w + (c0 + lc)
+        delta = new.ravel()[local] - region.ravel()[local]
+        self._boundary_cells[cells_global] = new.ravel()[local]
+        return cells_global, delta
+
     def apply(self, changes: dict[int, float]) -> dict[str, float]:
         if not self._state:
             raise RuntimeError("call reset() before apply()")
@@ -239,41 +274,46 @@ class BlockSpatialAF:
         for block, age in changes.items():
             b = int(block)
             self._ages[b] = float(age)
-            code = int(classify(np.array([age]))[0])
+            code = 2 if age >= MATURE_AGE else (1 if age >= EARLY_AGE else 0)
             if code != self._classes[b]:
                 self._classes[b] = code
                 class_changed.append(b)
+
+        affected = np.array(sorted(int(b) for b in changes), dtype=np.int64)
         if class_changed:
+            cells = np.concatenate([self.cells[b] for b in class_changed])
+            sizes = [self.cells[b].size for b in class_changed]
+            per_cell = np.repeat([self._classes[b] for b in class_changed], sizes)
+            old_ind = self._early_cells[cells].copy()
+            self._class_cells[cells] = per_cell
+            new_ind = (per_cell == 0).astype(np.float32)
+            self._early_cells[cells] = new_ind
+            early_blocks, early_delta = self._blocks_for_cells(cells, new_ind - old_ind)
+
+            edge_cells, edge_delta_cells = [], []
             for b in class_changed:
-                self._class_cells[self.cells[b]] = self._classes[b]
-            grid = self._class_cells.reshape(self.shape)
-            h, w = self.shape
-            moved = np.concatenate([self.cells[b] for b in class_changed])
-            rows, cols = moved // w, moved % w
-            halo = np.unique(
-                (
-                    (rows[:, None] + np.array([-1, 0, 1])).clip(0, h - 1)[:, :, None] * w
-                    + (cols[:, None] + np.array([-1, 0, 1])).clip(0, w - 1)[:, None, :]
-                ).ravel()
-            )
-            self._boundary_cells[halo] = boundary_cells(grid)[halo]
-            for b in class_changed:
-                self._early_cells[self.cells[b]] = float(self._classes[b] == 0)
-            affected = np.unique(self._vt[:, halo].nonzero()[0])
-            if affected.size:
-                old = {sp: float(self._values[sp][affected].sum()) for sp in SPECIES}
-                self._early[affected] = np.asarray(self.v[affected] @ self._early_cells).ravel()
-                self._edge[affected] = np.asarray(self.v[affected] @ self._boundary_cells).ravel()
-                self._values = self._values_for(affected, self._values)
-                for sp in SPECIES:
-                    self._tot[sp] += float(self._values[sp][affected].sum()) - old[sp]
-        else:
-            affected = np.array(sorted(int(b) for b in changes))
-            if affected.size:
-                old = {sp: float(self._values[sp][affected].sum()) for sp in SPECIES}
-                self._values = self._values_for(affected, self._values)
-                for sp in SPECIES:
-                    self._tot[sp] += float(self._values[sp][affected].sum()) - old[sp]
+                c, d = self._update_boundary(b)
+                if c.size:
+                    edge_cells.append(c)
+                    edge_delta_cells.append(d)
+            if edge_cells:
+                edge_cells = np.concatenate(edge_cells)
+                edge_delta_cells = np.concatenate(edge_delta_cells)
+                edge_blocks, edge_delta = self._blocks_for_cells(edge_cells, edge_delta_cells)
+            else:
+                edge_blocks, edge_delta = np.empty(0, dtype=np.int64), np.empty(0)
+
+            affected = np.unique(np.concatenate([affected, early_blocks, edge_blocks]))
+            if early_blocks.size:
+                self._early[early_blocks] += early_delta
+            if edge_blocks.size:
+                self._edge[edge_blocks] += edge_delta
+
+        if affected.size:
+            old = {sp: float(self._values[sp][affected].sum()) for sp in SPECIES}
+            self._values = self._values_for(affected, self._values)
+            for sp in SPECIES:
+                self._tot[sp] += float(self._values[sp][affected].sum()) - old[sp]
         for guild, members in GUILDS.items():
             self._tot[guild] = float(sum(self._tot[s] for s in members))
         return {k: self._tot[k] - before[k] for k in self._tot}
