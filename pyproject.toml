@@ -37,9 +37,12 @@ Changelog = "https://github.com/UBC-FRESH/wbi-birds/blob/main/CHANGE_LOG.md"
 
 [project.optional-dependencies]
 covariates = ["rasterio>=1.3"]
+spatial = ["scipy", "shapely>=2", "rasterio>=1.3"]
 docs = ["sphinx>=7", "sphinx-rtd-theme>=2"]
 dev = [
   "build>=1.2",
+  "scipy",
+  "shapely>=2",
   "freshforge @ git+https://github.com/UBC-FRESH/freshforge@5bce95b56146613c7c01950403fb717d3af886d7",
   "pytest>=8",
   "ruff>=0.5",

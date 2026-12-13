@@ -26,8 +26,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from scipy import sparse
-from shapely import wkb
 
 SPECIES = (
     "rebnut",
@@ -112,8 +110,14 @@ def _block_grid(geoms: list, n_blocks: int) -> np.ndarray:
     )
 
 
-def window_operator(block_grid: np.ndarray, n_blocks: int) -> sparse.csr_matrix:
-    """V[b, c] = share of block b's 8x8 window on cell c (edge replication)."""
+def window_operator(block_grid: np.ndarray, n_blocks: int):
+    """V[b, c] = share of block b's 8x8 window on cell c (edge replication).
+
+    Returns a SciPy CSR matrix; SciPy is imported here so the module itself
+    imports without the optional spatial dependencies.
+    """
+    from scipy import sparse
+
     h, w = block_grid.shape
     ncell = block_grid.size
     rows, cols = [], []
@@ -152,6 +156,8 @@ class BlockSpatialAF:
     """Nine-species spatial-local anticipation function on block state."""
 
     def __init__(self, dataset: Path, geometry: Path, fits: Path):
+        from shapely import wkb
+
         self.dataset = Path(dataset)
         frag = pd.read_parquet(self.dataset / "fragments.parquet")
         self.n = len(frag)
