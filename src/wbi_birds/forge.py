@@ -329,13 +329,17 @@ class WbiProvider:
             "harvest_tolerance",
             "max_iterations",
             "seed",
+            "spatial_af",
         ):
             if key in params and params[key] is not None and params[key] != "":
                 cmd += [f"--{key.replace('_', '-')}", str(params[key])]
         if params.get("no_evenflow"):
             cmd.append("--no-evenflow")
         env = os.environ.copy()
-        env["PYTHONPATH"] = "/srv/shared-data/gep/ws4/ws4-gpu:" + env.get("PYTHONPATH", "")
+        engine_src = str(Path(__file__).resolve().parents[2] / "src")
+        env["PYTHONPATH"] = ":".join(
+            ["/srv/shared-data/gep/ws4/ws4-gpu", engine_src, env.get("PYTHONPATH", "")]
+        )
         env["FRESHFORGE_RUN_ID"] = str(getattr(context, "run_id", "freshforge"))
         proc = subprocess.run(cmd, capture_output=True, text=True, env=env, check=False)
         log = out / "convergence.log"
