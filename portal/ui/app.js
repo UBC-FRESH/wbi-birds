@@ -201,7 +201,55 @@ function renderSpecies(code) {
   });
 }
 
+
+// The app must not depend on the HTML version: a cached older index.html will lack these
+// containers, which previously left the page blank. Build them at runtime if absent.
+function ensureTradeoffDom() {
+  if (document.getElementById("frontier-grid")) return;
+  const page = document.getElementById("page-tradeoffs");
+  if (!page) return;
+  const card = document.createElement("div");
+  card.className = "card";
+  card.style.marginTop = "16px";
+  card.innerHTML = '<h3>Tradeoff curves: every indicator, every TSA</h3>' +
+    '<p class="hint">Harvest (horizontal, M m³/yr) against period-20 abundance as a share of ' +
+    "each model's own attainable maximum (vertical). Rows are indicators, columns are TSAs. " +
+    'Three series per panel: deposited aspatial, deposited spatial-local, and the native-AF sweep.</p>' +
+    '<div id="frontier-legend" style="margin:6px 0 10px"></div>' +
+    '<div id="frontier-grid" style="overflow:auto"></div>';
+  page.appendChild(card);
+}
+
+function ensureSweepDom() {
+  if (document.getElementById("sweep-metrics")) return;
+  const main = document.querySelector("main");
+  if (!main) return;
+  const sec = document.createElement("section");
+  sec.id = "page-sweep";
+  sec.innerHTML = '<div class="page-head"><div><h2>Native-AF sweep check</h2>' +
+    '<p>Every rung of the 1,536-scenario ladder, the deposit against the native-anticipation sweep.</p></div></div>' +
+    '<div class="grid grid-4" id="sweep-metrics"></div>' +
+    '<div class="card" style="margin-top:16px"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">' +
+    '<label class="hint">TSA <select id="sweep-tsa"><option value="">all</option></select></label>' +
+    '<label class="hint">Mode <select id="sweep-mode"><option value="">all</option><option value="aspatial">aspatial</option><option value="spatial">spatial</option></select></label>' +
+    '<label class="hint">Status <select id="sweep-status"><option value="problems">problems only</option><option value="">all</option>' +
+    '<option value="ok">ok</option><option value="short">short</option><option value="shortfall">shortfall</option><option value="missing">missing</option></select></label>' +
+    '<span class="hint" id="sweep-count"></span></div>' +
+    '<div style="max-height:70vh;overflow:auto"><table id="sweep-table" style="width:100%;border-collapse:collapse;font-size:12px"><thead></thead><tbody></tbody></table></div>' +
+    '<p class="note" id="sweep-caveat" style="margin-top:10px"></p></div>';
+  main.appendChild(sec);
+  const nav = document.getElementById("nav");
+  if (nav && !nav.querySelector('[data-page="sweep"]')) {
+    const b = document.createElement("button");
+    b.dataset.page = "sweep";
+    b.textContent = "Sweep check";
+    nav.appendChild(b);
+    wireNav();
+  }
+}
+
 function renderTradeoffs() {
+  ensureTradeoffDom();
   const fr = state.frontiers || {};
   const curves = fr.curves || [];
   if (!curves.length) {
@@ -274,6 +322,7 @@ function sweepStatus(row) {
 }
 
 function renderSweep() {
+  ensureSweepDom();
   const s = state.sweep;
   if (!s) return;
   const counts = s.status_counts || {};
