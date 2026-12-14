@@ -33,3 +33,34 @@ nodes:
       result: results/workflow/ws4-evenflow/tsa41-aspatial/result.json
       trace: results/workflow/ws4-evenflow/tsa41-aspatial/trace-evenflow.jsonl
       schedule: results/workflow/ws4-evenflow/tsa41-aspatial/schedule-evenflow.csv
+
+  - id: evenflow_native
+    provider: wbi.ws4_evenflow_convergence
+    outputs:
+      convergence: convergence_record
+    parameters:
+      dataset: /srv/shared-data/gep/wbi-birds/campaigns/ws4-five-tsa-2026-11/full-landscape/tsa41
+      geometry: /srv/shared-data/gep/wbi-birds/femic/external/femic-tsa41-instance/data/ria_vri_vclr1p_checkpoint7.feather
+      fits: /srv/shared-data/gep/wbi-birds/wbi-birds-manuscript/data/af/scanfi-240m-nine-species-spatial.json
+      mode: spatial
+      spatial_af: native
+      tsa: tsa41
+      bird: mature_conifer
+      epsilon: 5000000
+      aspirational: 200000000
+      band: 5
+      flow_weight: 10000
+      chunk_iterations: 50000
+      window: 10
+      tolerance: 0.0001
+      harvest_tolerance: 0.001
+      max_iterations: 2000000
+      seed: 42
+      initial: /srv/shared-data/gep/wbi-birds/campaigns/ws4-five-tsa-2026-11/prime/tsa41-prime.csv
+      out: results/workflow/ws4-evenflow/tsa41-spatial-native
+      python: /srv/shared-data/gep/wbi-birds/tmp/ws4-env/bin/python
+      driver: /srv/shared-data/gep/wbi-birds/worktrees/native-spatial-af/scripts/ws4_evenflow_converge.py
+    artifacts:
+      result: results/workflow/ws4-evenflow/tsa41-spatial-native/result.json
+      trace: results/workflow/ws4-evenflow/tsa41-spatial-native/trace-evenflow.jsonl
+      schedule: results/workflow/ws4-evenflow/tsa41-spatial-native/schedule-evenflow.csv

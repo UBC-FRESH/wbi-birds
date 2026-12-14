@@ -68,6 +68,9 @@ def main() -> int:
     ap.add_argument("--geometry", type=Path)
     ap.add_argument("--fits", type=Path)
     ap.add_argument("--mode", choices=("aspatial", "spatial"), required=True)
+    ap.add_argument("--spatial-af", choices=("raster", "native"), default="raster",
+                    help="spatial anticipation function: the raster evaluator or the "
+                         "native block-state model (wbi_birds.spatial_af)")
     ap.add_argument("--tsa", required=True)
     ap.add_argument("--bird", default=None)
     ap.add_argument("--epsilon", type=float, default=None)
@@ -133,9 +136,15 @@ def main() -> int:
 
     spatial = None
     if args.mode == "spatial" and args.bird:
-        spatial = (SpatialBird20(args.dataset, args.geometry, args.fits, guild=args.bird)
-                   if args.bird in GUILDS else
-                   SpatialBird20(args.dataset, args.geometry, args.fits, species=args.bird))
+        if args.spatial_af == "native":
+            from wbi_birds.spatial_af import BlockSpatialAF, SpatialAFModel
+
+            spatial = SpatialAFModel(
+                BlockSpatialAF(args.dataset, args.geometry, args.fits), args.bird)
+        else:
+            spatial = (SpatialBird20(args.dataset, args.geometry, args.fits, guild=args.bird)
+                       if args.bird in GUILDS else
+                       SpatialBird20(args.dataset, args.geometry, args.fits, species=args.bird))
 
     def last_year(events):
         ys = [int(y) for _, y in events if int(y) <= 199]
@@ -216,7 +225,8 @@ def main() -> int:
         ok3, last, final_schedule = True, rec2, "schedule-evenflow.csv"
     final_converged = final_status(args.no_evenflow, ok1, ok2)
     result = {
-        "tsa": args.tsa, "mode": args.mode, "bird": args.bird, "epsilon": args.epsilon,
+        "tsa": args.tsa, "mode": args.mode, "spatial_af": args.spatial_af,
+        "bird": args.bird, "epsilon": args.epsilon,
         "converged": final_converged,
         "stage1_converged": bool(ok1),
         "stages": stages,
