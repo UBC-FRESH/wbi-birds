@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="styles.css?v=20261122b">
 <script defer src="vendor/echarts.min.js"></script>
 <script defer src="vendor/maplibre-gl.js"></script>
-<script defer src="app.js?v=20261123c"></script>
+<script defer src="app.js?v=72657d694886"></script>
 </head>
 <body>
 <header class="site-header">
@@ -49,6 +49,7 @@
   <button data-page="models">Bird models</button>
   <button data-page="tradeoffs">Tradeoffs</button>
   <button data-page="maps">Maps</button>
+  <button data-page="sweep">Sweep check</button>
 </nav></div>
 
 <main>
@@ -163,6 +164,36 @@
     </div>
     <div class="card" style="margin-top:16px">
       <h3>Verdict</h3><div id="verdict"></div>
+    </div>
+  </section>
+
+
+  <!-- SWEEP CHECK -->
+  <section id="page-sweep">
+    <div class="page-head">
+      <div><h2>Native-AF sweep check</h2>
+        <p>Every rung of the 1,536-scenario ladder, the deposited campaign against the
+        native-anticipation sweep. Green is at or above the bird floor; amber is within the
+        5 % ceiling tolerance; red is more than 5 % below and is being re-run.</p></div>
+    </div>
+    <div class="grid grid-4" id="sweep-metrics"></div>
+    <div class="card" style="margin-top:16px">
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+        <label class="hint">TSA <select id="sweep-tsa"><option value="">all</option></select></label>
+        <label class="hint">Mode <select id="sweep-mode"><option value="">all</option>
+          <option value="aspatial">aspatial</option><option value="spatial">spatial</option></select></label>
+        <label class="hint">Status <select id="sweep-status">
+          <option value="problems">problems only</option><option value="">all</option>
+          <option value="ok">ok</option><option value="short">short</option>
+          <option value="shortfall">shortfall</option><option value="missing">missing</option></select></label>
+        <span class="hint" id="sweep-count"></span>
+      </div>
+      <div style="max-height:70vh;overflow:auto">
+        <table id="sweep-table" style="width:100%;border-collapse:collapse;font-size:12px">
+          <thead></thead><tbody></tbody>
+        </table>
+      </div>
+      <p class="note" id="sweep-caveat" style="margin-top:10px"></p>
     </div>
   </section>
 

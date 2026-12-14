@@ -1,13 +1,14 @@
 /* WBI Birds portal — static data contract + ECharts + MapLibre. */
 const DATA = "data/";
-const state = { manifest: null, landbase: null, fits: null, frontiers: null, map: null, mapTsa: null, layer: "managed" };
+const state = { manifest: null, landbase: null, fits: null, frontiers: null, sweep: null, map: null, mapTsa: null, layer: "managed" };
 const $ = (sel) => document.querySelector(sel);
 const fmt = (x, d = 0) => (x === null || x === undefined || Number.isNaN(x)) ? "—" : Number(x).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
 const pct = (x, d = 1) => `${Number(x).toFixed(d)}%`;
 const Mha = (x) => `${(x / 1e6).toFixed(2)} Mha`;
 
 async function getJSON(name) {
-  const res = await fetch(DATA + name, { cache: "no-store" });
+  // a timestamp query defeats browser and edge caches, so a reload always shows current data
+  const res = await fetch(`${DATA}${name}?t=${Date.now()}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`${name}: ${res.status}`);
   return res.json();
 }
@@ -20,7 +21,7 @@ function chart(id) {
   charts[id] = echarts.init(el, null, { renderer: "canvas" });
   return charts[id];
 }
-const PALETTE = { aspatial: "#b5651d", spatial: "#1f6f8b", forest: "#1f5c46", moss: "#8fb3a0", sand: "#e7e0cf", clay: "#b5651d" };
+const PALETTE = { aspatial: "#b5651d", spatial: "#1f6f8b", spatial_native: "#2e7d32", forest: "#1f5c46", moss: "#8fb3a0", sand: "#e7e0cf", clay: "#b5651d" };
 const baseText = { fontFamily: "IBM Plex Sans, system-ui, sans-serif", color: "#3d4d45" };
 
 function renderOverview() {
@@ -30,7 +31,7 @@ function renderOverview() {
   metrics("overview-metrics", [
     { k: "Timber supply areas", v: lb.length, s: lb.map(t => t.name).join(" · ") },
     { k: "Bird species", v: sp.length, s: "nine-species ensemble" },
-    { k: "Tradeoff points", v: pts.length, s: state.frontiers.status === "pilot" ? "pilot: TSA41 / GCKI" : state.frontiers.status },
+    { k: "Converged curve points", v: (state.frontiers.curves || []).reduce((n, c) => n + Object.values(c.modes || {}).reduce((m, a) => m + a.length, 0), 0), s: state.frontiers.status },
     { k: "Anticipation models", v: 2, s: "aspatial vs spatial-local" },
   ]);
   $("#overview-caveats").innerHTML = state.manifest.caveats.map(c => `<p class="note" style="margin:8px 0">${c}</p>`).join("");
@@ -201,6 +202,54 @@ function renderSpecies(code) {
   });
 }
 
+
+// The app must not depend on the HTML version: a cached older index.html will lack these
+// containers, which previously left the page blank. Build them at runtime if absent.
+function ensureTradeoffDom() {
+  const page = document.getElementById("page-tradeoffs");
+  if (!page) return;
+  if (document.getElementById("front-tsa") && document.getElementById("chart-frontier")) return;
+  const card = document.createElement("div");
+  card.className = "card";
+  card.style.marginTop = "16px";
+  card.innerHTML = '<h3>Harvest at equal relative attainment</h3>' +
+    '<div class="toolbar"><label>TSA <select id="front-tsa"></select></label>' +
+    '<label>Species <select id="front-bird"></select></label></div>' +
+    '<div id="chart-frontier" class="chart"></div>' +
+    '<div id="frontier-table" style="margin-top:8px"></div>';
+  page.appendChild(card);
+}
+
+function ensureSweepDom() {
+  if (document.getElementById("sweep-metrics")) return;
+  const main = document.querySelector("main");
+  if (!main) return;
+  const sec = document.createElement("section");
+  sec.id = "page-sweep";
+  sec.innerHTML = '<div class="page-head"><div><h2>Native-AF sweep check</h2>' +
+    '<p>Every rung of the 1,536-scenario ladder, the deposit against the native-anticipation sweep.</p></div></div>' +
+    '<div class="grid grid-4" id="sweep-metrics"></div>' +
+    '<div class="card" style="margin-top:16px"><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:10px">' +
+    '<label class="hint">TSA <select id="sweep-tsa"><option value="">all</option></select></label>' +
+    '<label class="hint">Mode <select id="sweep-mode"><option value="">all</option><option value="aspatial">aspatial</option><option value="spatial">spatial</option></select></label>' +
+    '<label class="hint">Status <select id="sweep-status"><option value="problems">problems only</option><option value="">all</option>' +
+    '<option value="ok">ok</option><option value="short">short</option><option value="shortfall">shortfall</option><option value="missing">missing</option></select></label>' +
+    '<span class="hint" id="sweep-count"></span></div>' +
+    '<div style="max-height:70vh;overflow:auto"><table id="sweep-table" style="width:100%;border-collapse:collapse;font-size:12px"><thead></thead><tbody></tbody></table></div>' +
+    '<p class="note" id="sweep-caveat" style="margin-top:10px"></p></div>';
+  main.appendChild(sec);
+  const nav = document.getElementById("nav");
+  if (nav && !nav.querySelector('[data-page="sweep"]')) {
+    const b = document.createElement("button");
+    b.dataset.page = "sweep";
+    b.textContent = "Sweep check";
+    nav.appendChild(b);
+    wireNav();
+  }
+}
+
+const LABELS = { aspatial: "aspatial", spatial: "spatial (raster)", spatial_native: "spatial (native AF)" };
+
 function renderTradeoffs() {
   const fr = state.frontiers;
   const pts = fr.points;
@@ -208,7 +257,7 @@ function renderTradeoffs() {
   const guildResponse = fr.guild_response || [];
   const fullCurves = fr.curves || [];
   $("#tradeoff-status").innerHTML = fullCurves.length
-    ? `<b>Full curve grid.</b> ${fullCurves.length} TSA x species/guild curves, 80-100% targets, two models.`
+    ? `<b>Converged curve data.</b> ${fullCurves.length} curve(s); harvest-plateau gate; bird evaluated on the final schedule.`
     : fr.status === "pilot"
       ? `<b>Pilot data.</b> These points are the TSA41 / GCKI pilot.`
       : `<b>Campaign data.</b> ${pts.length} points across ${[...new Set(pts.map(p => p.tsa))].length} TSAs and ${[...new Set(pts.map(p => p.bird))].length} species, two attainments, two models.`;
@@ -232,7 +281,8 @@ function renderTradeoffs() {
     `</optgroup>`,
   ].join("");
   if (tsas.includes("tsa41")) tsaSel.value = "tsa41";
-  if (birds.includes("gockin")) birdSel.value = "gockin";
+  if (birds.includes("rebnut")) birdSel.value = "rebnut";
+  else if (birds.includes("gockin")) birdSel.value = "gockin";
 
   function draw() {
     const bird = birdSel.value;
@@ -240,7 +290,7 @@ function renderTradeoffs() {
     const tsa = tsaSel.value;
     const curve = fullCurves.find(c => c.tsa === tsa && c.indicator === bird);
     if (curve) {
-      const modes = ["aspatial", "spatial"];
+      const modes = ["aspatial", "spatial", "spatial_native"].filter(m => (curve.modes[m] || []).length);
       const ptsAll = modes.flatMap(m => (curve.modes[m] || []).map(p => ({ ...p, mode: m })));
       const xs = ptsAll.map(p => p.harvest);
       const ys = ptsAll.map(p => 100 * p.relative);
@@ -252,20 +302,20 @@ function renderTradeoffs() {
       c.setOption({
         grid: { left: 70, right: 28, top: 34, bottom: 42 },
         tooltip: { trigger: "axis", valueFormatter: v => Number(v).toFixed(1) },
-        legend: { data: modes, top: 0, textStyle: baseText },
+        legend: { data: modes.map(m => LABELS[m] || m), top: 0, textStyle: baseText },
         xAxis: { type: "value", min: xmin, max: xmax, name: "harvest (M m³/yr)", nameLocation: "middle", nameGap: 28,
                  axisLabel: baseText, splitLine: { lineStyle: { color: "#eee9dd" } } },
-        yAxis: { type: "value", min: ymin, max: ymax, name: "abundance (% baseline)", axisLabel: baseText,
+        yAxis: { type: "value", min: ymin, max: ymax, name: "abundance (% of attainable max)", axisLabel: baseText,
                  splitLine: { lineStyle: { color: "#eee9dd" } } },
         series: modes.map(m => ({
-          name: m, type: "line",
+          name: LABELS[m] || m, type: "line",
           data: (curve.modes[m] || []).map(p => [p.harvest, 100 * p.relative]),
           lineStyle: { color: PALETTE[m], width: 2.2 }, itemStyle: { color: PALETTE[m] }, symbolSize: 7,
         })),
       });
       const card = document.querySelector("#chart-frontier").closest(".card");
       const h3 = card && card.querySelector("h3");
-      if (h3) h3.textContent = "Full tradeoff curve";
+      if (h3) h3.textContent = "Converged tradeoff curve";
       const byTarget = {};
       modes.forEach(m => (curve.modes[m] || []).forEach(p => {
         byTarget[p.target] = byTarget[p.target] || {};
@@ -274,10 +324,18 @@ function renderTradeoffs() {
       $("#frontier-table").innerHTML = `<table><thead><tr><th>target</th><th class="num">aspatial</th><th class="num">spatial</th><th class="num">delta</th></tr></thead><tbody>
         ${Object.keys(byTarget).map(Number).sort((a, b) => b - a).map(k => {
           const v = byTarget[k];
-          if (!v.aspatial || !v.spatial) return "";
-          const a = Number(v.aspatial.harvest), s = Number(v.spatial.harvest);
-          const d = s ? 100 * (a - s) / s : NaN;
-          return `<tr><td>${k.toFixed(2)}</td><td class="num">${a.toFixed(3)}</td><td class="num">${s.toFixed(3)}</td><td class="num">${d.toFixed(1)}%</td></tr>`;
+          if (v.aspatial && v.spatial) {
+            const a = Number(v.aspatial.harvest), s = Number(v.spatial.harvest);
+            const d = s ? 100 * (a - s) / s : NaN;
+            return `<tr><td>${k.toFixed(2)}</td><td class="num">${a.toFixed(3)}</td><td class="num">${s.toFixed(3)}</td><td class="num">${d.toFixed(1)}%</td></tr>`;
+          }
+          if (v.aspatial) {
+            return `<tr><td>${k.toFixed(2)}</td><td class="num">${Number(v.aspatial.harvest).toFixed(3)}</td><td class="num">—</td><td class="num">—</td></tr>`;
+          }
+          if (v.spatial) {
+            return `<tr><td>${k.toFixed(2)}</td><td class="num">—</td><td class="num">${Number(v.spatial.harvest).toFixed(3)}</td><td class="num">—</td></tr>`;
+          }
+          return "";
         }).join("")}</tbody></table>`;
       return;
     }
@@ -327,7 +385,7 @@ function renderTradeoffs() {
       yAxis: { type: "value", name: "harvest (M m³/yr)", axisLabel: baseText, splitLine: { lineStyle: { color: "#eee9dd" } } },
       series: [
         ...modes.map(m => ({
-          name: m, type: "line",
+          name: LABELS[m] || m, type: "line",
           data: sel.filter(p => p.mode === m)
                    .sort((a, b) => a.target_attainment - b.target_attainment)
                    .map(p => [p.target_attainment, p.harvest_M_m3_yr]),
@@ -375,6 +433,63 @@ function renderTradeoffs() {
     <p class="note" style="margin:8px 0"><b>Sign flips under one identical schedule:</b> ${flips.length ? flips.join(", ") : "none"}.</p>
     <p class="note" style="margin:8px 0">At matched relative attainment the two models can disagree in magnitude and in sign. The spatial model prices edge and early-seral habitat loss on retained neighbouring forest; the aspatial model prices only the harvested stand.</p>
     <p class="note" style="margin:8px 0"><b>Full grid:</b> five TSAs × nine species and four guilds; at 90% target, 47 feasible comparisons. The spatial form allows more harvest in 31, the aspatial form in 13, and three are tied (median 6.8%, worst 52.2%). Mature conifer declines under both models in every TSA; mixedwood diverges; early-seral and cavity signs vary by TSA.</p>`;
+  draw();
+}
+
+
+const SWEEP_COLOUR = { ok: "#1f5c46", short: "#b5651d", shortfall: "#8b1e1e", missing: "#777" };
+
+function sweepStatus(row) {
+  const st = row.status || "";
+  if (st.startsWith("shortfall")) return "shortfall";
+  return st;
+}
+
+function renderSweep() {
+  const s = state.sweep;
+  if (!s) return;
+  const counts = s.status_counts || {};
+  metrics("sweep-metrics", [
+    { k: "Rungs", v: s.rungs, s: "deposited campaign × native AF" },
+    { k: "At or above floor", v: counts.ok || 0, s: "within −0.1 %" },
+    { k: "Short", v: counts.short || 0, s: "within the 5 % ceiling tolerance" },
+    { k: "Shortfall", v: (counts.shortfall || 0) + (counts["shortfall (preserved, re-running)"] || 0), s: "more than 5 % below, re-running" },
+  ]);
+  $("#sweep-caveat").textContent = s.caveat || "";
+
+  const tsaSel = $("#sweep-tsa");
+  if (tsaSel && !tsaSel.dataset.wired) {
+    [...new Set(s.rows.map(r => r.tsa))].sort().forEach(t => {
+      const o = document.createElement("option"); o.value = t; o.textContent = t; tsaSel.appendChild(o);
+    });
+    tsaSel.dataset.wired = "1";
+  }
+
+  const cols = [
+    ["TSA", r => r.tsa], ["Mode", r => r.mode], ["Bird", r => r.bird],
+    ["f", r => Number(r.fraction).toFixed(2)], ["ε", r => fmt(r.epsilon, 0)],
+    ["Dep bird", r => fmt(r.deposit_bird, 0)], ["Ours bird", r => fmt(r.our_bird, 0)],
+    ["floor %", r => r.floor_pct === undefined || r.floor_pct === null ? "—" : r.floor_pct.toFixed(2)],
+    ["Dep harvest", r => fmt(r.deposit_harvest, 3)], ["Ours harvest", r => fmt(r.our_harvest, 3)],
+    ["harv %", r => r.harvest_pct === undefined || r.harvest_pct === null ? "—" : r.harvest_pct.toFixed(2)],
+    ["AF", r => r.spatial_af || "—"],
+    ["band", r => r.band_relative_range === undefined || r.band_relative_range === null ? "—" : r.band_relative_range.toFixed(3)],
+    ["status", r => sweepStatus(r)],
+  ];
+  const draw = () => {
+    const tsa = $("#sweep-tsa").value, mode = $("#sweep-mode").value, status = $("#sweep-status").value;
+    const rows = s.rows.filter(r => (!tsa || r.tsa === tsa) && (!mode || r.mode === mode) &&
+      (!status || (status === "problems" ? ["short", "shortfall", "missing"].includes(sweepStatus(r)) : sweepStatus(r) === status)));
+    const head = "<tr>" + cols.map(([h]) => `<th style="text-align:left;padding:3px 6px;border-bottom:1px solid #ccc;position:sticky;top:0;background:#fff">${h}</th>`).join("") + "</tr>";
+    const body = rows.map(r => {
+      const c = SWEEP_COLOUR[sweepStatus(r)] || "#333";
+      return "<tr>" + cols.map(([, f]) => `<td style="padding:3px 6px;border-bottom:1px solid #eee;color:${c}">${f(r)}</td>`).join("") + "</tr>";
+    }).join("");
+    $("#sweep-table thead").innerHTML = head;
+    $("#sweep-table tbody").innerHTML = body;
+    $("#sweep-count").textContent = `${rows.length} of ${s.rows.length} rungs shown`;
+  };
+  ["#sweep-tsa", "#sweep-mode", "#sweep-status"].forEach(id => { const el = $(id); if (el) el.onchange = draw; });
   draw();
 }
 
@@ -475,6 +590,7 @@ function wireNav() {
       getJSON("manifest.json"), getJSON("landbase.json"), getJSON("fits.json"), getJSON("frontiers.json"),
       getJSON("tsa_bounds.json").catch(() => ({})),
     ]);
+    state.sweep = await getJSON("sweep.json").catch(() => null);
     state.bounds = bounds;
     Object.assign(state, { manifest, landbase, fits, frontiers });
     $("#stat-tsas").textContent = manifest.tsas.length;
@@ -484,11 +600,17 @@ function wireNav() {
     $("#status-text").textContent = manifest.campaign_status;
     $("#status-badge").classList.toggle("is-warn", manifest.campaign_status.includes("in progress") || manifest.campaign_status.includes("pilot"));
     wireNav();
-    renderOverview();
-    renderLandbase();
-    renderModels();
-    renderTradeoffs();
-    renderMaps();
+    const pages = [["overview", renderOverview], ["landbase", renderLandbase],
+                   ["models", renderModels], ["tradeoffs", renderTradeoffs],
+                   ["maps", renderMaps], ["sweep", renderSweep]];
+    const failed = [];
+    for (const [name, fn] of pages) {
+      try { fn(); } catch (e) { failed.push(`${name}: ${e.message}`); console.error(name, e); }
+    }
+    if (failed.length) {
+      $("#status-text").textContent = "partial load — " + failed.join("; ");
+      $("#status-badge").classList.add("is-warn");
+    }
   } catch (err) {
     console.error(err);
     $("#status-text").textContent = "data contract failed to load";
