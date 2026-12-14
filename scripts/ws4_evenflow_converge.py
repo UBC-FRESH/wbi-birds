@@ -147,6 +147,10 @@ def main() -> int:
                        SpatialBird20(args.dataset, args.geometry, args.fits, species=args.bird))
 
     def last_year(events):
+        # blocks with no events in the prime schedule arrive as None; a spatial lookup
+        # for such a block is simply undefined, not an error
+        if not events:
+            return None
         ys = [int(y) for _, y in events if int(y) <= 199]
         return float(max(ys)) if ys else None
 
