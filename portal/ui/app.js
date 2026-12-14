@@ -21,7 +21,7 @@ function chart(id) {
   charts[id] = echarts.init(el, null, { renderer: "canvas" });
   return charts[id];
 }
-const PALETTE = { aspatial: "#b5651d", spatial: "#1f6f8b", forest: "#1f5c46", moss: "#8fb3a0", sand: "#e7e0cf", clay: "#b5651d" };
+const PALETTE = { aspatial: "#b5651d", spatial: "#1f6f8b", spatial_native: "#2e7d32", forest: "#1f5c46", moss: "#8fb3a0", sand: "#e7e0cf", clay: "#b5651d" };
 const baseText = { fontFamily: "IBM Plex Sans, system-ui, sans-serif", color: "#3d4d45" };
 
 function renderOverview() {
@@ -208,24 +208,15 @@ function renderSpecies(code) {
 function ensureTradeoffDom() {
   const page = document.getElementById("page-tradeoffs");
   if (!page) return;
-  if (document.getElementById("frontier-grid") && document.getElementById("frontier-legend")) return;
-  if (document.getElementById("frontier-grid")) {
-    const grid = document.getElementById("frontier-grid");
-    const legend = document.createElement("div");
-    legend.id = "frontier-legend";
-    legend.style.margin = "6px 0 10px";
-    grid.parentNode.insertBefore(legend, grid);
-    return;
-  }
+  if (document.getElementById("front-tsa") && document.getElementById("chart-frontier")) return;
   const card = document.createElement("div");
   card.className = "card";
   card.style.marginTop = "16px";
-  card.innerHTML = '<h3>Tradeoff curves: every indicator, every TSA</h3>' +
-    '<p class="hint">Harvest (horizontal, M m³/yr) against period-20 abundance as a share of ' +
-    "each model's own attainable maximum (vertical). Rows are indicators, columns are TSAs. " +
-    'Three series per panel: deposited aspatial, deposited spatial-local, and the native-AF sweep.</p>' +
-    '<div id="frontier-legend" style="margin:6px 0 10px"></div>' +
-    '<div id="frontier-grid" style="overflow:auto"></div>';
+  card.innerHTML = '<h3>Harvest at equal relative attainment</h3>' +
+    '<div class="toolbar"><label>TSA <select id="front-tsa"></select></label>' +
+    '<label>Species <select id="front-bird"></select></label></div>' +
+    '<div id="chart-frontier" class="chart"></div>' +
+    '<div id="frontier-table" style="margin-top:8px"></div>';
   page.appendChild(card);
 }
 
@@ -257,73 +248,194 @@ function ensureSweepDom() {
   }
 }
 
+const LABELS = { aspatial: "aspatial", spatial: "spatial (raster)", spatial_native: "spatial (native AF)" };
+
 function renderTradeoffs() {
-  ensureTradeoffDom();
-  const fr = state.frontiers || {};
-  const curves = fr.curves || [];
-  const statusEl = $("#tradeoff-status");
-  if (!curves.length) {
-    if (statusEl) statusEl.innerHTML = "<b>No curve data.</b> frontiers.json is missing.";
-    return;
+  const fr = state.frontiers;
+  const pts = fr.points;
+  const guildPts = fr.guild_frontier || [];
+  const guildResponse = fr.guild_response || [];
+  const fullCurves = fr.curves || [];
+  $("#tradeoff-status").innerHTML = fullCurves.length
+    ? `<b>Converged curve data.</b> ${fullCurves.length} curve(s); harvest-plateau gate; bird evaluated on the final schedule.`
+    : fr.status === "pilot"
+      ? `<b>Pilot data.</b> These points are the TSA41 / GCKI pilot.`
+      : `<b>Campaign data.</b> ${pts.length} points across ${[...new Set(pts.map(p => p.tsa))].length} TSAs and ${[...new Set(pts.map(p => p.bird))].length} species, two attainments, two models.`;
+
+  const curveMeta = fullCurves.length ? [...new Map(fullCurves.map(c => [c.indicator, c])).values()] : [];
+  const tsas = fullCurves.length ? [...new Set(fullCurves.map(c => c.tsa))].sort()
+                                : [...new Set(pts.map(p => p.tsa))].sort();
+  const speciesList = fullCurves.length ? curveMeta.filter(c => c.kind === "species").map(c => c.indicator).sort()
+                                        : [...new Set(pts.map(p => p.bird))].sort();
+  const guilds = fullCurves.length ? curveMeta.filter(c => c.kind === "guild").map(c => c.indicator).sort()
+                                   : [...new Set(guildPts.map(p => p.bird))].sort();
+  const birds = [...speciesList, ...guilds];
+  const tsaSel = $("#front-tsa"), birdSel = $("#front-bird");
+  tsaSel.innerHTML = tsas.map(t => `<option value="${t}">${t.replace("tsa", "TSA ")}</option>`).join("");
+  birdSel.innerHTML = [
+    `<optgroup label="Species">`,
+    ...speciesList.map(b => `<option value="${b}">${b.toUpperCase()}</option>`),
+    `</optgroup>`,
+    `<optgroup label="Guild aggregates (sum of member species)">`,
+    ...guilds.map(g => `<option value="${g}">GUILD · ${g.replaceAll("_", " ")}</option>`),
+    `</optgroup>`,
+  ].join("");
+  if (tsas.includes("tsa41")) tsaSel.value = "tsa41";
+  if (birds.includes("rebnut")) birdSel.value = "rebnut";
+  else if (birds.includes("gockin")) birdSel.value = "gockin";
+
+  function draw() {
+    const bird = birdSel.value;
+    const isGuild = guilds.includes(bird);
+    const tsa = tsaSel.value;
+    const curve = fullCurves.find(c => c.tsa === tsa && c.indicator === bird);
+    if (curve) {
+      const modes = ["aspatial", "spatial", "spatial_native"].filter(m => (curve.modes[m] || []).length);
+      const ptsAll = modes.flatMap(m => (curve.modes[m] || []).map(p => ({ ...p, mode: m })));
+      const xs = ptsAll.map(p => p.harvest);
+      const ys = ptsAll.map(p => 100 * p.relative);
+      const xmin = Math.max(0, Math.floor((Math.min(...xs) - 0.02) * 100) / 100);
+      const xmax = Math.ceil((Math.max(...xs) + 0.02) * 100) / 100;
+      const ymin = Math.max(0, Math.floor(Math.min(...ys) - 4));
+      const ymax = Math.ceil(Math.max(...ys) + 4);
+      const c = chart("chart-frontier");
+      c.setOption({
+        grid: { left: 70, right: 28, top: 34, bottom: 42 },
+        tooltip: { trigger: "axis", valueFormatter: v => Number(v).toFixed(1) },
+        legend: { data: modes.map(m => LABELS[m] || m), top: 0, textStyle: baseText },
+        xAxis: { type: "value", min: xmin, max: xmax, name: "harvest (M m³/yr)", nameLocation: "middle", nameGap: 28,
+                 axisLabel: baseText, splitLine: { lineStyle: { color: "#eee9dd" } } },
+        yAxis: { type: "value", min: ymin, max: ymax, name: "abundance (% of attainable max)", axisLabel: baseText,
+                 splitLine: { lineStyle: { color: "#eee9dd" } } },
+        series: modes.map(m => ({
+          name: LABELS[m] || m, type: "line",
+          data: (curve.modes[m] || []).map(p => [p.harvest, 100 * p.relative]),
+          lineStyle: { color: PALETTE[m], width: 2.2 }, itemStyle: { color: PALETTE[m] }, symbolSize: 7,
+        })),
+      });
+      const card = document.querySelector("#chart-frontier").closest(".card");
+      const h3 = card && card.querySelector("h3");
+      if (h3) h3.textContent = "Converged tradeoff curve";
+      const byTarget = {};
+      modes.forEach(m => (curve.modes[m] || []).forEach(p => {
+        byTarget[p.target] = byTarget[p.target] || {};
+        byTarget[p.target][m] = p;
+      }));
+      $("#frontier-table").innerHTML = `<table><thead><tr><th>target</th><th class="num">aspatial</th><th class="num">spatial</th><th class="num">delta</th></tr></thead><tbody>
+        ${Object.keys(byTarget).map(Number).sort((a, b) => b - a).map(k => {
+          const v = byTarget[k];
+          if (v.aspatial && v.spatial) {
+            const a = Number(v.aspatial.harvest), s = Number(v.spatial.harvest);
+            const d = s ? 100 * (a - s) / s : NaN;
+            return `<tr><td>${k.toFixed(2)}</td><td class="num">${a.toFixed(3)}</td><td class="num">${s.toFixed(3)}</td><td class="num">${d.toFixed(1)}%</td></tr>`;
+          }
+          if (v.aspatial) {
+            return `<tr><td>${k.toFixed(2)}</td><td class="num">${Number(v.aspatial.harvest).toFixed(3)}</td><td class="num">—</td><td class="num">—</td></tr>`;
+          }
+          if (v.spatial) {
+            return `<tr><td>${k.toFixed(2)}</td><td class="num">—</td><td class="num">${Number(v.spatial.harvest).toFixed(3)}</td><td class="num">—</td></tr>`;
+          }
+          return "";
+        }).join("")}</tbody></table>`;
+      return;
+    }
+    if (isGuild && guildResponse.length) {
+      const card = document.querySelector("#chart-frontier").closest(".card");
+      const h3 = card && card.querySelector("h3");
+      if (h3) h3.textContent = "Guild response (TSA41)";
+      const resp = guildResponse.filter(p => p.bird === bird && p.tsa === tsa)
+        .sort((a, b) => a.harvest_M_m3_yr - b.harvest_M_m3_yr);
+      const xs = resp.map(p => p.harvest_M_m3_yr);
+      const ys = resp.flatMap(p => [p.aspatial_pct, p.spatial_pct]);
+      const xmin = Math.max(0, Math.floor((Math.min(...xs) - 0.02) * 100) / 100);
+      const xmax = Math.ceil((Math.max(...xs) + 0.02) * 100) / 100;
+      const ymin = Math.max(0, Math.floor(Math.min(...ys) - 4));
+      const ymax = Math.ceil(Math.max(...ys) + 4);
+      const c = chart("chart-frontier");
+      c.setOption({
+        grid: { left: 110, right: 28, top: 34, bottom: 42 },
+        tooltip: { trigger: "axis", valueFormatter: v => `${Number(v).toFixed(1)}%` },
+        legend: { data: ["aspatial", "spatial"], top: 0, textStyle: baseText },
+        xAxis: { type: "value", min: xmin, max: xmax, name: "harvest (M m³/yr)", nameLocation: "middle", nameGap: 28,
+                 axisLabel: baseText, splitLine: { lineStyle: { color: "#eee9dd" } } },
+        yAxis: { type: "value", min: ymin, max: ymax, name: "guild (% baseline)", axisLabel: baseText,
+                 splitLine: { lineStyle: { color: "#eee9dd" } } },
+        series: [
+          { name: "aspatial", type: "line", data: resp.map(p => [p.harvest_M_m3_yr, p.aspatial_pct]),
+            lineStyle: { color: PALETTE.aspatial, width: 2.2 }, itemStyle: { color: PALETTE.aspatial }, symbolSize: 7 },
+          { name: "spatial", type: "line", data: resp.map(p => [p.harvest_M_m3_yr, p.spatial_pct]),
+            lineStyle: { color: PALETTE.spatial, width: 2.2 }, itemStyle: { color: PALETTE.spatial }, symbolSize: 7 },
+        ],
+      });
+      $("#frontier-table").innerHTML = `<table><thead><tr><th>harvest</th><th class="num">aspatial</th><th class="num">spatial</th></tr></thead><tbody>
+        ${[...new Map(resp.map(p => [p.harvest_M_m3_yr.toFixed(2), p])).values()].map(p => `<tr><td>${p.harvest_M_m3_yr.toFixed(2)}</td><td class="num">${p.aspatial_pct.toFixed(1)}%</td><td class="num">${p.spatial_pct.toFixed(1)}%</td></tr>`).join("")}</tbody></table>`;
+      return;
+    }
+    const sel = isGuild ? guildPts.filter(p => p.tsa === tsa && p.bird === bird)
+                        : pts.filter(p => p.tsa === tsa && p.bird === bird);
+    const modes = ["aspatial", "spatial"];
+    const seeds = (fr.seeds || []).filter(p => p.tsa === tsa && p.bird === bird);
+    const c = chart("chart-frontier");
+    c.setOption({
+      grid: { left: 62, right: 28, top: 34, bottom: 42 },
+      tooltip: { trigger: "axis", valueFormatter: v => Number(v).toFixed(3) },
+      legend: { data: [...modes, "seed checks"], top: 0, textStyle: baseText },
+      xAxis: { type: "value", min: 0.7, max: 1.0, name: "constraint target (share of no-harvest)",
+               nameLocation: "middle", nameGap: 28, axisLabel: { ...baseText, formatter: v => v.toFixed(2) } },
+      yAxis: { type: "value", name: "harvest (M m³/yr)", axisLabel: baseText, splitLine: { lineStyle: { color: "#eee9dd" } } },
+      series: [
+        ...modes.map(m => ({
+          name: LABELS[m] || m, type: "line",
+          data: sel.filter(p => p.mode === m)
+                   .sort((a, b) => a.target_attainment - b.target_attainment)
+                   .map(p => [p.target_attainment, p.harvest_M_m3_yr]),
+          lineStyle: { color: PALETTE[m], width: 2.5 }, itemStyle: { color: PALETTE[m] }, symbolSize: 8,
+        })),
+        { name: "seed checks", type: "scatter",
+          data: seeds.map(p => [p.target_attainment, p.harvest_M_m3_yr]),
+          itemStyle: { color: "#fff", borderColor: "#666", borderWidth: 1.4 }, symbolSize: 9 },
+      ],
+    });
+    const rows = sel.filter(p => p.mode === "aspatial" || p.mode === "spatial")
+      .sort((a, b) => a.target_attainment - b.target_attainment || a.mode.localeCompare(b.mode));
+    const pair = {};
+    rows.forEach(r => { const k = Number(r.target_attainment); pair[k] = pair[k] || {}; pair[k][r.mode] = r; });
+    $("#frontier-table").innerHTML = `<table><thead><tr><th>target</th><th class="num">aspatial</th><th class="num">spatial</th><th class="num">delta</th></tr></thead><tbody>
+      ${Object.keys(pair).map(Number).sort((a, b) => a - b).map(k => {
+        const v = pair[k];
+        if (!v.aspatial || !v.spatial) return "";
+        const a = Number(v.aspatial.harvest_M_m3_yr), s = Number(v.spatial.harvest_M_m3_yr);
+        const d = s ? 100 * (a - s) / s : NaN;
+        return `<tr><td>${k.toFixed(2)}</td><td class="num">${a.toFixed(3)}</td><td class="num">${s.toFixed(3)}</td><td class="num">${d.toFixed(1)}%</td></tr>`;
+      }).join("")}</tbody></table>`;
   }
-  if (statusEl) statusEl.innerHTML =
-    `<b>${curves.length} curves.</b> ${[...new Set(curves.map(c => c.tsa))].length} TSAs × ` +
-    `${[...new Set(curves.map(c => c.indicator))].length} indicators. ` +
-    `Deposit: aspatial and spatial-local. Third series: native-AF sweep.`;
+  tsaSel.onchange = draw;
+  birdSel.onchange = draw;
 
-  const SERIES = [
-    ["aspatial", "#b5651d", "aspatial"],
-    ["spatial", "#1f6f8b", "spatial (raster)"],
-    ["spatial_native", "#2e7d32", "spatial (native AF)"],
-  ];
-  const legendEl = $("#frontier-legend");
-  if (legendEl) legendEl.innerHTML = SERIES.map(([, c, label]) =>
-    `<span style="display:inline-flex;align-items:center;margin-right:16px;font-size:12px">` +
-    `<span style="width:14px;height:3px;background:${c};display:inline-block;margin-right:6px"></span>${label}</span>`).join("");
-
-  const tsas = [...new Set(curves.map(c => c.tsa))].sort();
-  const byTsaInd = new Map(curves.map(c => [c.tsa + "|" + c.indicator, c]));
-  const inds = [...new Set(curves.map(c => c.indicator))].sort((a, b) => {
-    const ka = (curves.find(c => c.indicator === a) || {}).kind;
-    const kb = (curves.find(c => c.indicator === b) || {}).kind;
-    return ka === kb ? a.localeCompare(b) : (ka === "species" ? -1 : 1);
+  const impact = fr.impact;
+  const ci = chart("chart-impact");
+  ci.setOption({
+    grid: { left: 82, right: 30, top: 34, bottom: 34 },
+    tooltip: { trigger: "axis", valueFormatter: v => `${Number(v).toFixed(1)}%` },
+    legend: { data: ["aspatial", "spatial"], top: 0, textStyle: baseText },
+    xAxis: { type: "value", axisLabel: { ...baseText, formatter: "{value}%" }, splitLine: { lineStyle: { color: "#eee9dd" } } },
+    yAxis: { type: "category", data: impact.map(r => r.species.toUpperCase()), axisLabel: { ...baseText, fontSize: 10 } },
+    series: [
+      { name: "aspatial", type: "bar", data: impact.map(r => r.aspatial_pct), itemStyle: { color: PALETTE.aspatial }, barWidth: 7 },
+      { name: "spatial", type: "bar", data: impact.map(r => r.spatial_pct), itemStyle: { color: PALETTE.spatial }, barWidth: 7 },
+    ],
   });
 
-  const W = 190, H = 96, PAD = 6;
-  function panel(curve) {
-    if (!curve) return `<div style="width:${W}px;height:${H}px;background:#faf8f3;border:1px solid #eee9dd"></div>`;
-    const pts = SERIES.flatMap(([m]) => curve.modes[m] || []);
-    if (!pts.length) return `<div style="width:${W}px;height:${H}px;background:#faf8f3;border:1px solid #eee9dd"></div>`;
-    const xs = pts.map(p => p.harvest), ys = pts.map(p => p.relative);
-    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-    const sx = v => PAD + (W - 2 * PAD) * (x1 === x0 ? 0.5 : (v - x0) / (x1 - x0));
-    const sy = v => H - PAD - (H - 2 * PAD) * (y1 === y0 ? 0.5 : (v - y0) / (y1 - y0));
-    const lines = SERIES.map(([m, colour]) => {
-      const rows = (curve.modes[m] || []).slice().sort((a, b) => a.harvest - b.harvest);
-      if (!rows.length) return "";
-      return `<polyline fill="none" stroke="${colour}" stroke-width="1.6" points="` +
-        rows.map(p => `${sx(p.harvest).toFixed(1)},${sy(p.relative).toFixed(1)}`).join(" ") + `"/>`;
-    }).join("");
-    return `<svg width="${W}" height="${H}" style="background:#fff;border:1px solid #eee9dd">` +
-      `<text x="${PAD}" y="11" font-size="8" fill="#8a8a8a">${x0.toFixed(2)}–${x1.toFixed(2)} M m³/yr</text>` +
-      lines + `</svg>`;
-  }
-
-  const head = `<div style="display:grid;grid-template-columns:120px repeat(${tsas.length}, ${W}px);gap:4px;align-items:end">` +
-    `<div></div>` + tsas.map(t => `<div style="font-size:11px;font-weight:600;text-align:center">${t.replace("tsa", "TSA ")}</div>`).join("") + `</div>`;
-  const rows = inds.map(ind => {
-    const label = (curves.find(c => c.indicator === ind) || {}).label || ind.toUpperCase();
-    const cells = tsas.map(t => panel(byTsaInd.get(t + "|" + ind))).join("");
-    return `<div style="display:grid;grid-template-columns:120px repeat(${tsas.length}, ${W}px);gap:4px;align-items:center;margin-top:4px">` +
-      `<div style="font-size:11px;text-align:right;padding-right:6px">${label}</div>${cells}</div>`;
-  }).join("");
-  const gridEl = $("#frontier-grid");
-  if (gridEl) gridEl.innerHTML = head + rows;
-
-  const v = fr.verdict || {};
-  const verdictEl = $("#verdict");
-  if (verdictEl) verdictEl.innerHTML = `<p><b>${v.result || ""}</b></p><p class="hint">${v.rule || ""}</p>`;
+  const flips = impact.filter(r => r.sign_flip).map(r => r.species.toUpperCase());
+  $("#verdict").innerHTML = `
+    <p class="note" style="margin:8px 0"><b>Rule:</b> ${fr.verdict.rule}</p>
+    <p class="note" style="margin:8px 0"><b>Result:</b> ${fr.verdict.result}</p>
+    <p class="note" style="margin:8px 0"><b>Sign flips under one identical schedule:</b> ${flips.length ? flips.join(", ") : "none"}.</p>
+    <p class="note" style="margin:8px 0">At matched relative attainment the two models can disagree in magnitude and in sign. The spatial model prices edge and early-seral habitat loss on retained neighbouring forest; the aspatial model prices only the harvested stand.</p>
+    <p class="note" style="margin:8px 0"><b>Full grid:</b> five TSAs × nine species and four guilds; at 90% target, 47 feasible comparisons. The spatial form allows more harvest in 31, the aspatial form in 13, and three are tied (median 6.8%, worst 52.2%). Mature conifer declines under both models in every TSA; mixedwood diverges; early-seral and cavity signs vary by TSA.</p>`;
+  draw();
 }
+
 
 const SWEEP_COLOUR = { ok: "#1f5c46", short: "#b5651d", shortfall: "#8b1e1e", missing: "#777" };
 
@@ -334,7 +446,6 @@ function sweepStatus(row) {
 }
 
 function renderSweep() {
-  ensureSweepDom();
   const s = state.sweep;
   if (!s) return;
   const counts = s.status_counts || {};
