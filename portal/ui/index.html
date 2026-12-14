@@ -153,14 +153,14 @@
         <p>ε-constraint results: the harvest that remains feasible when bird abundance must stay above a share of each model's own no-harvest value. Aspatial and spatial models are compared at equal relative attainment.</p></div>
     </div>
     <div class="warnbox" id="tradeoff-status"></div>
-    <div class="grid grid-2" style="margin-top:16px">
-      <div class="card"><h3>Harvest at equal relative attainment</h3>
-        <div class="toolbar"><label>TSA <select id="front-tsa"></select></label>
-          <label>Species <select id="front-bird"></select></label></div>
-        <div id="chart-frontier" class="chart"></div>
-        <div id="frontier-table" style="margin-top:8px"></div></div>
-      <div class="card"><h3>Same-schedule impact, nine species</h3><p class="hint">One identical schedule (1.021 M m³/yr), same landscape; change in period-20 abundance.</p>
-        <div id="chart-impact" class="chart"></div></div>
+    <div class="card" style="margin-top:16px">
+      <h3>Tradeoff curves: every indicator, every TSA</h3>
+      <p class="hint">Harvest (horizontal, M m³/yr) against period-20 abundance as a share of each
+      model's own attainable maximum (vertical). Rows are indicators, columns are TSAs. Three series
+      per panel: the deposited campaign under aspatial and spatial-local anticipation, and the
+      native-AF sweep.</p>
+      <div id="frontier-legend" style="margin:6px 0 10px"></div>
+      <div id="frontier-grid" style="overflow:auto"></div>
     </div>
     <div class="card" style="margin-top:16px">
       <h3>Verdict</h3><div id="verdict"></div>
