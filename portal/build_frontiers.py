@@ -37,6 +37,7 @@ LABEL = {"borchi2": "BOCH", "brncre": "BRCR", "gockin": "GCKI", "rebnut": "RBNU"
          "early_seral": "Early seral", "cavity": "Cavity"}
 CLUSTERS = {"fir": "/scratch/gep/wbi-birds", "rorqual": "/scratch/gep/wbi-birds"}
 NATIVE_ROOT = "results/native-sweep-v5"
+NATIVE_FALLBACK = "results/native-sweep-v5-shortfall"
 
 DUMP = """
 import json, glob
@@ -62,13 +63,14 @@ def ssh(cluster: str, cmd: str) -> str:
 
 def native_rows() -> dict:
     out = {}
-    for cluster, root in CLUSTERS.items():
-        text = ssh(cluster, f"python3 - <<'PY'\n{DUMP.format(root=root, sub=NATIVE_ROOT)}\nPY")
-        for line in reversed(text.splitlines()):
-            if line.strip().startswith("["):
-                for r in json.loads(line):
-                    out[(r[0], r[1], r[2], r[3])] = r
-                break
+    for sub in (NATIVE_FALLBACK, NATIVE_ROOT):   # current results win over preserved ones
+        for cluster, root in CLUSTERS.items():
+            text = ssh(cluster, f"python3 - <<'PY'\n{DUMP.format(root=root, sub=sub)}\nPY")
+            for line in reversed(text.splitlines()):
+                if line.strip().startswith("["):
+                    for r in json.loads(line):
+                        out[(r[0], r[1], r[2], r[3])] = r
+                    break
     return out
 
 

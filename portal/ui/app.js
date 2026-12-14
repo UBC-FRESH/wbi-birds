@@ -7,7 +7,8 @@ const pct = (x, d = 1) => `${Number(x).toFixed(d)}%`;
 const Mha = (x) => `${(x / 1e6).toFixed(2)} Mha`;
 
 async function getJSON(name) {
-  const res = await fetch(DATA + name, { cache: "no-store" });
+  // a timestamp query defeats browser and edge caches, so a reload always shows current data
+  const res = await fetch(`${DATA}${name}?t=${Date.now()}`, { cache: "no-store" });
   if (!res.ok) throw new Error(`${name}: ${res.status}`);
   return res.json();
 }
@@ -205,9 +206,17 @@ function renderSpecies(code) {
 // The app must not depend on the HTML version: a cached older index.html will lack these
 // containers, which previously left the page blank. Build them at runtime if absent.
 function ensureTradeoffDom() {
-  if (document.getElementById("frontier-grid")) return;
   const page = document.getElementById("page-tradeoffs");
   if (!page) return;
+  if (document.getElementById("frontier-grid") && document.getElementById("frontier-legend")) return;
+  if (document.getElementById("frontier-grid")) {
+    const grid = document.getElementById("frontier-grid");
+    const legend = document.createElement("div");
+    legend.id = "frontier-legend";
+    legend.style.margin = "6px 0 10px";
+    grid.parentNode.insertBefore(legend, grid);
+    return;
+  }
   const card = document.createElement("div");
   card.className = "card";
   card.style.marginTop = "16px";
@@ -252,11 +261,12 @@ function renderTradeoffs() {
   ensureTradeoffDom();
   const fr = state.frontiers || {};
   const curves = fr.curves || [];
+  const statusEl = $("#tradeoff-status");
   if (!curves.length) {
-    $("#tradeoff-status").innerHTML = "<b>No curve data.</b> frontiers.json is missing.";
+    if (statusEl) statusEl.innerHTML = "<b>No curve data.</b> frontiers.json is missing.";
     return;
   }
-  $("#tradeoff-status").innerHTML =
+  if (statusEl) statusEl.innerHTML =
     `<b>${curves.length} curves.</b> ${[...new Set(curves.map(c => c.tsa))].length} TSAs × ` +
     `${[...new Set(curves.map(c => c.indicator))].length} indicators. ` +
     `Deposit: aspatial and spatial-local. Third series: native-AF sweep.`;
@@ -266,7 +276,8 @@ function renderTradeoffs() {
     ["spatial", "#1f6f8b", "spatial (raster)"],
     ["spatial_native", "#2e7d32", "spatial (native AF)"],
   ];
-  $("#frontier-legend").innerHTML = SERIES.map(([, c, label]) =>
+  const legendEl = $("#frontier-legend");
+  if (legendEl) legendEl.innerHTML = SERIES.map(([, c, label]) =>
     `<span style="display:inline-flex;align-items:center;margin-right:16px;font-size:12px">` +
     `<span style="width:14px;height:3px;background:${c};display:inline-block;margin-right:6px"></span>${label}</span>`).join("");
 
@@ -306,7 +317,8 @@ function renderTradeoffs() {
     return `<div style="display:grid;grid-template-columns:120px repeat(${tsas.length}, ${W}px);gap:4px;align-items:center;margin-top:4px">` +
       `<div style="font-size:11px;text-align:right;padding-right:6px">${label}</div>${cells}</div>`;
   }).join("");
-  $("#frontier-grid").innerHTML = head + rows;
+  const gridEl = $("#frontier-grid");
+  if (gridEl) gridEl.innerHTML = head + rows;
 
   const v = fr.verdict || {};
   const verdictEl = $("#verdict");
@@ -477,12 +489,17 @@ function wireNav() {
     $("#status-text").textContent = manifest.campaign_status;
     $("#status-badge").classList.toggle("is-warn", manifest.campaign_status.includes("in progress") || manifest.campaign_status.includes("pilot"));
     wireNav();
-    renderOverview();
-    renderLandbase();
-    renderModels();
-    renderTradeoffs();
-    renderMaps();
-    renderSweep();
+    const pages = [["overview", renderOverview], ["landbase", renderLandbase],
+                   ["models", renderModels], ["tradeoffs", renderTradeoffs],
+                   ["maps", renderMaps], ["sweep", renderSweep]];
+    const failed = [];
+    for (const [name, fn] of pages) {
+      try { fn(); } catch (e) { failed.push(`${name}: ${e.message}`); console.error(name, e); }
+    }
+    if (failed.length) {
+      $("#status-text").textContent = "partial load — " + failed.join("; ");
+      $("#status-badge").classList.add("is-warn");
+    }
   } catch (err) {
     console.error(err);
     $("#status-text").textContent = "data contract failed to load";
