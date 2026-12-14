@@ -265,6 +265,62 @@ function renderTradeoffs() {
   if (verdictEl) verdictEl.innerHTML = `<p><b>${v.result || ""}</b></p><p class="hint">${v.rule || ""}</p>`;
 }
 
+const SWEEP_COLOUR = { ok: "#1f5c46", short: "#b5651d", shortfall: "#8b1e1e", missing: "#777" };
+
+function sweepStatus(row) {
+  const st = row.status || "";
+  if (st.startsWith("shortfall")) return "shortfall";
+  return st;
+}
+
+function renderSweep() {
+  const s = state.sweep;
+  if (!s) return;
+  const counts = s.status_counts || {};
+  metrics("sweep-metrics", [
+    { k: "Rungs", v: s.rungs, s: "deposited campaign × native AF" },
+    { k: "At or above floor", v: counts.ok || 0, s: "within −0.1 %" },
+    { k: "Short", v: counts.short || 0, s: "within the 5 % ceiling tolerance" },
+    { k: "Shortfall", v: (counts.shortfall || 0) + (counts["shortfall (preserved, re-running)"] || 0), s: "more than 5 % below, re-running" },
+  ]);
+  $("#sweep-caveat").textContent = s.caveat || "";
+
+  const tsaSel = $("#sweep-tsa");
+  if (tsaSel && !tsaSel.dataset.wired) {
+    [...new Set(s.rows.map(r => r.tsa))].sort().forEach(t => {
+      const o = document.createElement("option"); o.value = t; o.textContent = t; tsaSel.appendChild(o);
+    });
+    tsaSel.dataset.wired = "1";
+  }
+
+  const cols = [
+    ["TSA", r => r.tsa], ["Mode", r => r.mode], ["Bird", r => r.bird],
+    ["f", r => Number(r.fraction).toFixed(2)], ["ε", r => fmt(r.epsilon, 0)],
+    ["Dep bird", r => fmt(r.deposit_bird, 0)], ["Ours bird", r => fmt(r.our_bird, 0)],
+    ["floor %", r => r.floor_pct === undefined || r.floor_pct === null ? "—" : r.floor_pct.toFixed(2)],
+    ["Dep harvest", r => fmt(r.deposit_harvest, 3)], ["Ours harvest", r => fmt(r.our_harvest, 3)],
+    ["harv %", r => r.harvest_pct === undefined || r.harvest_pct === null ? "—" : r.harvest_pct.toFixed(2)],
+    ["AF", r => r.spatial_af || "—"],
+    ["band", r => r.band_relative_range === undefined || r.band_relative_range === null ? "—" : r.band_relative_range.toFixed(3)],
+    ["status", r => sweepStatus(r)],
+  ];
+  const draw = () => {
+    const tsa = $("#sweep-tsa").value, mode = $("#sweep-mode").value, status = $("#sweep-status").value;
+    const rows = s.rows.filter(r => (!tsa || r.tsa === tsa) && (!mode || r.mode === mode) &&
+      (!status || (status === "problems" ? ["short", "shortfall", "missing"].includes(sweepStatus(r)) : sweepStatus(r) === status)));
+    const head = "<tr>" + cols.map(([h]) => `<th style="text-align:left;padding:3px 6px;border-bottom:1px solid #ccc;position:sticky;top:0;background:#fff">${h}</th>`).join("") + "</tr>";
+    const body = rows.map(r => {
+      const c = SWEEP_COLOUR[sweepStatus(r)] || "#333";
+      return "<tr>" + cols.map(([, f]) => `<td style="padding:3px 6px;border-bottom:1px solid #eee;color:${c}">${f(r)}</td>`).join("") + "</tr>";
+    }).join("");
+    $("#sweep-table thead").innerHTML = head;
+    $("#sweep-table tbody").innerHTML = body;
+    $("#sweep-count").textContent = `${rows.length} of ${s.rows.length} rungs shown`;
+  };
+  ["#sweep-tsa", "#sweep-mode", "#sweep-status"].forEach(id => { const el = $(id); if (el) el.onchange = draw; });
+  draw();
+}
+
 function renderMaps() {
   const lb = state.landbase.tsas;
   const sel = $("#map-tsa");
