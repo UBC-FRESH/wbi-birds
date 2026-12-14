@@ -118,6 +118,11 @@ def main() -> int:
                 r = nat.get((tsa, "spatial", bird, round(f, 2)))
                 if not r or not r[4]:
                     continue
+                # rungs more than 5 % below the floor are rejected schedules (being re-run);
+                # plotting them would draw a flat ceiling line that looks like a result
+                eps = deposit.get((tsa, "spatial", bird, round(f, 2)), {}).get("epsilon")
+                if eps and (float(r[4]) - eps) / eps * 100 < -5:
+                    continue
                 rows.append({"harvest": round(float(r[5]), 6),
                              "relative": round(float(r[4]) / M, 4),
                              "target": round(f, 2)})
